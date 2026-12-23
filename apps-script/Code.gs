@@ -1,45 +1,19 @@
-/* Line Defect Map: ตัวเชื่อมระหว่างหน้า Admin กับ Google Drive และ GitHub
-   รันในบัญชี Google ของเจ้าของ รหัสทั้งหมดเก็บใน Script Properties ห้ามเขียนรหัสลงในไฟล์นี้
-     GITHUB_TOKEN  token ของ GitHub (เฉพาะ repo นี้ สิทธิ์ Contents: Read and write) ใส่เอง
-     ADMIN_KEY     รหัส Admin ฟังก์ชัน setup สร้างให้ เปลี่ยนเป็นรหัสที่ตั้งเองได้ อย่างน้อย 12 ตัว */
+/* Line Defect Map: ตัวเชื่อมระหว่างหน้า Admin กับ Google Drive และ GitHub รันในบัญชี Google ของเจ้าของ
+   ใส่ GitHub token ใน Script Properties ชื่อ GITHUB_TOKEN ห้ามเขียนลงในไฟล์นี้
+   ยังไม่มีการใส่รหัส: ใครมี Web app URL ของสคริปต์นี้ก็สั่งรันและ Approve ได้ ห้ามเผยแพร่ URL */
 const REPO = 'pyamkamon-rgb/line-defect-viewer', BRANCH = 'main', DATA_FILE = 'data.json';
 const FOLDERS = { staging: '19VyHCU4jM4rVZZcdmKpygH2oFgvWN1bs', gi: '1n7kUTc4pJVqRZWa9Iy7dM4P5ScCF7BBo', pkcr: '127YsegZWEeDGcz7xqaICGUrmzTd9gLW8' };
-
-/* กด Run ฟังก์ชันนี้หนึ่งครั้งหลังใส่ GITHUB_TOKEN แล้วดูรหัส Admin ใน Execution log */
-function setup() {
-  Object.keys(FOLDERS).forEach(k => console.log('Google Drive: ' + DriveApp.getFolderById(FOLDERS[k]).getName()));
-  const repo = JSON.parse(github('get', '').getContentText());
-  if (!repo.permissions || !repo.permissions.push) throw new Error('GITHUB_TOKEN ยังไม่มีสิทธิ์เขียน (Contents: Read and write)');
-  console.log('GitHub: ' + repo.full_name);
-  const props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('ADMIN_KEY')) props.setProperty('ADMIN_KEY', newKey());
-  console.log('รหัส Admin (เก็บเป็นความลับ): ' + props.getProperty('ADMIN_KEY'));
-}
-/* ใช้เมื่อรหัส Admin รั่ว: รหัสเดิมจะใช้ไม่ได้ทันที */
-function resetAdminKey() { PropertiesService.getScriptProperties().deleteProperty('ADMIN_KEY'); setup(); }
-const newKey = () => (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
 
 const ACTIONS = { current: current, list: list, read: read, translate: translate, publish: publish };
 function doGet() { return reply({ ok: true, app: 'line-defect-map' }); }
 function doPost(e) {
   try {
-    const q = JSON.parse(e.postData.contents), key = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
-    if (!key || key.length < 12) throw fail('not_ready', key ? 'ADMIN_KEY ต้องยาวอย่างน้อย 12 ตัว' : 'ยังไม่ได้รัน setup');
-    checkKey(q.key, key);
+    const q = JSON.parse(e.postData.contents);
     if (!Object.prototype.hasOwnProperty.call(ACTIONS, q.action)) throw fail('bad_request', 'ไม่รู้จักคำสั่ง');
     return reply({ ok: true, result: ACTIONS[q.action](q) });
   } catch (x) { return reply({ ok: false, code: x.code || 'error', message: String(x.message || x) }); }
 }
-/* ใส่ผิดครบ 10 ครั้งใน 10 นาที: หยุดรับรหัสชั่วคราว กันการเดารหัส */
-function checkKey(given, key) {
-  const cache = CacheService.getScriptCache(), n = Number(cache.get('bad') || 0);
-  if (n >= 10) throw fail('locked', 'ใส่รหัสผิดหลายครั้ง');
-  if (typeof given === 'string' && hash(given) === hash(key)) return;
-  cache.put('bad', String(n + 1), 600);
-  throw fail('bad_key', 'รหัส Admin ไม่ถูกต้อง');
-}
 const reply = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
-const hash = s => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s));
 function fail(code, message) { const e = new Error(message); e.code = code; return e; }
 
 /* ---------- GitHub ---------- */
@@ -51,6 +25,7 @@ function github(method, path, body, accept) {
   const r = UrlFetchApp.fetch('https://api.github.com/repos/' + REPO + path, opt), c = r.getResponseCode();
   if (c === 409) throw fail('conflict', 'ข้อมูลบน GitHub เปลี่ยนไปก่อนหน้านี้');
   if (c === 401) throw fail('github', 'GITHUB_TOKEN หมดอายุหรือไม่ถูกต้อง');
+  if (c === 403 || c === 404) throw fail('github', 'GITHUB_TOKEN เข้าถึง ' + REPO + ' ไม่ได้ ต้องเลือก repo นี้และให้สิทธิ์ Contents: Read and write');
   if (c < 200 || c > 299) throw fail('github', 'GitHub ตอบกลับ HTTP ' + c);
   return r;
 }
