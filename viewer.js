@@ -15,9 +15,12 @@ const T = {
     found: '发现月份', status: '状态', notSet: '未注明', home: '← 首页', viewer: 'Viewer · 仅供查看', updated: '最新数据', thOnly: '本区段的原始文件只有泰文,以下内容显示泰文原文。' }
 };
 let lang = 'th', line = 'gi', S = [], cur = null, L;
+let admin = false; // หน้า Admin ใช้แผนที่เดียวกับ Viewer แต่คง #admin ไว้ใน URL
 const t = k => T[lang][k], zh = () => lang === 'zh';
 const tx = (o, k) => (zh() && o[k + '_zh']) || o[k];
 const tl = (o, k) => (zh() && o[k + '_zh'] && o[k + '_zh'].length) ? o[k + '_zh'] : o[k];
+/* ช่องที่ระบบแปลไทย→จีนตอนรัน: แสดงสีแดงในหน้าภาษาจีน */
+const mt = (d, k) => zh() && (d.tr || []).includes(k) ? ' class="mt" title="自动翻译"' : '';
 const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const has = s => (s.defects || []).length > 0;
@@ -74,7 +77,7 @@ const meta = d => { const sc = d.st ? STC[d.st.trim().toLowerCase()] : null;
   const st = d.st ? `<span class="pill ${sc ? sc[0] : ''}"><i></i>${t('status')}: <b>${esc(zh() && sc ? sc[1] : d.st)}</b></span>` : `<span class="pill na">${t('status')}: ${t('notSet')}</span>`;
   const mo = d.m ? `<span class="pill mo">${t('found')}: <b>${esc(month(d.m))}</b></span>` : `<span class="pill na">${t('found')}: ${t('notSet')}</span>`;
   return `<div class="meta">${mo}${st}</div>`; };
-const list = items => `<ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+const list = (items, a = '') => `<ul${a}>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
 
 function show(id, scroll) {
   const s = S.find(x => x.id === id); if (!s) return;
@@ -86,9 +89,9 @@ function show(id, scroll) {
     const thOnly = zh() && !s.defects.some(d => d.t_zh || (d.c_zh || []).length);
     body = `<div class="k">${t('owners')}</div><div class="owners">${(s.owners || []).map(o => `<div class="own"><span class="av">${esc(o.i || o.n.slice(0, 1))}</span><div>${esc(tx(o, 'n'))}<small>${esc(tx(o, 'r') || '')}</small></div></div>`).join('')}</div>
     ${thOnly ? `<p class="note">${t('thOnly')}</p>` : ''}
-    <div class="defs"${thOnly ? ' lang="th"' : ''}>${s.defects.map((d, i) => { const c = tl(d, 'c'), f = tl(d, 'f'); return `<article class="d"><h3><em>${i + 1}</em><span>${esc(tx(d, 't'))}</span></h3>${d.d ? `<p class="det">${esc(tx(d, 'd'))}</p>` : ''}${meta(d)}
-      <div><div class="k">${t('cause')}</div>${c.length ? list(c) : `<div class="none">${t('noCause')}</div>`}</div>
-      <div><div class="k f">${t('fix')}</div>${f.length ? list(f) : `<div class="none">${t('noFix')}</div>`}</div>
+    <div class="defs"${thOnly ? ' lang="th"' : ''}>${s.defects.map((d, i) => { const c = tl(d, 'c'), f = tl(d, 'f'); return `<article class="d"><h3><em>${i + 1}</em><span${mt(d, 't')}>${esc(tx(d, 't'))}</span></h3>${d.d ? `<p class="det">${esc(tx(d, 'd'))}${zh() && d.n ? ` · <span${mt(d, 'n')}>${esc(tl(d, 'n').join(' · '))}</span>` : ''}</p>` : ''}${meta(d)}
+      <div><div class="k">${t('cause')}</div>${c.length ? list(c, mt(d, 'c')) : `<div class="none">${t('noCause')}</div>`}</div>
+      <div><div class="k f">${t('fix')}</div>${f.length ? list(f, mt(d, 'f')) : `<div class="none">${t('noFix')}</div>`}</div>
       ${(d.photos || []).length ? `<div><div class="k">${t('photos')}</div><div class="pics">${d.photos.map((p, n) => `<button type="button" class="pic" data-pic="${i}-${n}"><img src="${esc(p)}" alt="${esc(t('photoOf') + tx(d, 't'))}"></button>`).join('')}</div></div>` : ''}</article>`; }).join('')}</div>
     <div class="src"><span>${t('src')}: ${esc(s.source.file)}</span><button class="btn" type="button" id="srcBtn">${t('srcBtn')}</button></div>`;
   } else body = `<div class="empty"><b>${t('emptyT')}</b>${t('emptyB')}</div>`;
@@ -97,7 +100,7 @@ function show(id, scroll) {
   const sb = $('#srcBtn'); sb && sb.addEventListener('click', () => openTables(s));
   $('#prv').addEventListener('click', () => step(-1)); $('#nxt').addEventListener('click', () => step(1));
   if (scroll) $('#panel').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
-  if (L === DATA.L) setHash('#' + line + '-' + id);
+  if (L === DATA.L && !admin) setHash('#' + line + '-' + id);
 }
 function step(k) { const i = S.indexOf(cur) + k; if (i >= 0 && i < S.length) show(S[i].id, false); }
 function openDlg(title, html) { $('#dlgT').textContent = title; $('#dlgB').innerHTML = html; $('#dlgX').textContent = t('close'); if (!$('#dlg').open) $('#dlg').showModal(); }

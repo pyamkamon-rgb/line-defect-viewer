@@ -185,6 +185,7 @@ const Parser = (() => {
         const d = { t: tt.join(' ') || tz.join(' '), t_zh: tz.join(' '), c, c_zh, f, f_zh,
           d: [`พื้นที่ ${z[0]}` + (z[2] ? ` (${z[2]})` : ''), `ผู้รับผิดชอบ: ${all.join(', ')}`, ...notes.filter(l => !CJK.test(l))].join(' · '),
           d_zh: [`${z[1] || z[0]} 区域`, '负责人:' + all.map(zhName).join(', '), ...notes.filter(l => CJK.test(l))].join(' · ') };
+        if (notes.some(l => THAI.test(l)) && !notes.some(l => CJK.test(l))) d.n = notes; /* หมายเหตุที่มีแต่ภาษาไทย รอคำแปล */
         for (const [k, i] of [['m', 10], ['st', 11]]) if (v(i) != null) d[k] = String(v(i)).trim();
         for (const p of pics) if (p.row === r) (d.photos ||= []).push(await photo(p.bytes));
         (got[sid] ||= []).push({ d, o: [o1, o2], z: z[0], name });
@@ -222,5 +223,19 @@ const Parser = (() => {
     if (!C.S.some(s => (s.defects || []).length)) throw new Error('อ่านไฟล์ได้แต่ไม่พบ Defect เลย กรุณาตรวจคอลัมน์ Top Defect');
     return { line, C, warnings: [...new Set(warnings)] };
   }
-  return { run };
+  /* เติมคำแปลจีนให้ช่องที่ไฟล์มีแต่ภาษาไทย (ไม่แตะภาษาจีนที่มาจาก Excel) dict = { ข้อความไทย: คำแปล }
+     d.tr = ช่องที่เป็นคำแปลอัตโนมัติ หน้าภาษาจีนแสดงเป็นสีแดง คืนข้อความที่ยังไม่มีคำแปล */
+  function fill(C, dict) {
+    const miss = new Set();
+    for (const s of C.S) for (const d of s.defects || []) for (const k of ['t', 'c', 'f', 'n']) {
+      const v = [].concat(d[k] || []), z = d[k + '_zh'];
+      if ((z && z.length) || !v.some(x => THAI.test(x))) continue;
+      const need = v.filter(x => THAI.test(x) && !Object.hasOwn(dict, x));
+      if (need.length) { need.forEach(x => miss.add(x)); continue; }
+      const out = v.map(x => THAI.test(x) ? dict[x] : x);
+      d[k + '_zh'] = Array.isArray(d[k]) ? out : out[0]; (d.tr ||= []).push(k);
+    }
+    return [...miss];
+  }
+  return { run, fill };
 })();
