@@ -129,3 +129,7 @@ tr.chg td{background:var(--accs)}
 .pv .btn{color:var(--ink)}.pv .btn.p{color:#fff}
 .ctl{margin:0 0 18px;padding-top:4px}.ctl .facts{margin-top:10px}.ctl details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.ctl summary{cursor:pointer;min-height:28px;font-size:14px;font-weight:600}
 .mt,.mt li{color:light-dark(#d0021b,#ff6b6b)}
+.nv{display:flex;flex-wrap:wrap;gap:4px}.nv a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:9px;color:var(--ink);text-decoration:none;font-weight:600}.nv a:hover{background:var(--accs)}.nv a[aria-current]{background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}.nv a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#conn{display:grid;gap:12px;max-width:560px;margin-top:12px}#conn label{display:grid;gap:4px;font-size:14px;font-weight:600}#conn input{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit;font-weight:400}#conn input:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.steps{margin:10px 0 0;padding-left:22px;font-size:14px;line-height:1.7}.steps li{margin:0 0 8px}
+.ctl h2{margin-top:14px}

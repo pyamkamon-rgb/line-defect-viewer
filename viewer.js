@@ -1,4 +1,4 @@
-/* Line Defect Map: หน้าสำหรับดูอย่างเดียว ข้อมูลอยู่ใน data.json (สร้างโดย tools/update.cjs) */
+/* Line Defect Map: แผนที่ (Viewer), หน้า Landing และเส้นทางหน้าจอ ข้อมูลปัจจุบันอยู่ใน data.json หน้า Admin อยู่ใน admin.js */
 let DATA;
 const T = {
   th: { lineTabs: 'เลือกสายการผลิต', lgHas: 'มีข้อมูล Defect (ตัวเลข = จำนวน Defect)', lgNo: 'ยังไม่มีข้อมูล', lgMob: 'มือถือ: เลื่อนภาพซ้าย–ขวา หรือเลือกจากแถบด้านล่าง',
@@ -6,13 +6,13 @@ const T = {
     owners: 'ผู้รับผิดชอบหลัก', cause: 'สาเหตุ', fix: 'มาตรการแก้ไข', photos: 'รูปประกอบ', noCause: 'เอกสารต้นฉบับไม่ระบุสาเหตุ', noFix: 'ยังไม่มีมาตรการแก้ไข (เอกสารไม่ระบุ)',
     src: 'ที่มา', srcBtn: 'ดูตารางต้นฉบับ', emptyT: 'ยังไม่มีข้อมูล Defect', emptyB: 'ไฟล์ข้อมูลล่าสุดยังไม่มีรายการของ Section นี้',
     prev: '← ก่อนหน้า', next: 'ถัดไป →', noData: 'ยังไม่มีข้อมูล', close: 'ปิด', photoOf: 'รูปประกอบ: ',
-    found: 'เดือนที่พบ', status: 'สถานะ', notSet: 'ไม่ระบุ', home: '← หน้าแรก', viewer: 'Viewer · ดูอย่างเดียว', updated: 'ข้อมูลล่าสุด', thOnly: '' },
+    found: 'เดือนที่พบ', status: 'สถานะ', notSet: 'ไม่ระบุ', home: 'หน้าแรก', viewer: 'Viewer · ดูอย่างเดียว', updated: 'ข้อมูลล่าสุด', thOnly: '' },
   zh: { lineTabs: '选择生产线', lgHas: '有缺陷数据 (数字 = 缺陷数量)', lgNo: '暂无数据', lgMob: '手机:左右滑动线路图,或从下方栏选择',
     strip: '按生产线顺序选择区段', stSec: '有数据的区段', stDef: '缺陷总数', stNoFix: '尚无对策',
     owners: '主要负责人', cause: '原因', fix: '对策', photos: '照片', noCause: '原始文件未注明原因', noFix: '尚无对策 (原始文件未注明)',
     src: '来源', srcBtn: '查看原始表格', emptyT: '暂无缺陷数据', emptyB: '最新数据文件中没有本区段的记录',
     prev: '← 上一个', next: '下一个 →', noData: '暂无数据', close: '关闭', photoOf: '照片: ',
-    found: '发现月份', status: '状态', notSet: '未注明', home: '← 首页', viewer: 'Viewer · 仅供查看', updated: '最新数据', thOnly: '本区段的原始文件只有泰文,以下内容显示泰文原文。' }
+    found: '发现月份', status: '状态', notSet: '未注明', home: '首页', viewer: 'Viewer · 仅供查看', updated: '最新数据', thOnly: '本区段的原始文件只有泰文,以下内容显示泰文原文。' }
 };
 let lang = 'th', line = 'gi', S = [], cur = null, L;
 let admin = false; // หน้า Admin ใช้แผนที่เดียวกับ Viewer แต่คง #admin ไว้ใน URL
@@ -120,10 +120,31 @@ function openMap(data, top, k, id) {
   setLang(lang); setLine(k); show(S.some(s => s.id === id) ? id : firstId(), false);
 }
 
+/* แถบบนสุดของทุกหน้า */
+const topBar = mode => `<div class="bar1"><nav class="nv" aria-label="หน้า"><a href="#home" data-t="home">${t('home')}</a>${[['Viewer', '#' + line], ['Admin', '#admin']].map(([n, h]) => `<a href="${h}"${n === mode ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav><span class="mode${mode === 'Admin' ? ' a"' : '" data-t="viewer"'}>${mode === 'Admin' ? 'Admin' : t('viewer')}</span></div>`;
 
+/* ================= หน้าจอ 1: Landing ================= */
+function landing() {
+  L = DATA.L; lang = 'th'; document.documentElement.lang = 'th';
+  const g = count(L.gi), p = count(L.pkcr);
+  $('main').className = 'land';
+  $('main').innerHTML = `<h1>Line Defect Map</h1>
+  <p class="sub">ปัญหา Defect การวิเคราะห์สาเหตุ และแนวทางแก้ไข ของสาย GI และ PK-CR</p>
+  <div class="dwrap"><img src="${DATA.img[L.gi.img]}" alt="${esc(L.gi.alt)}"></div>
+  <nav class="pick" aria-label="เลือกโหมด">
+    <a class="v" href="#gi"><b>Viewer</b><p>ดู Defect สาเหตุ และมาตรการแก้ไขของแต่ละ Section ดูได้อย่างเดียว แก้ไขไม่ได้</p><span class="go">เข้าดูข้อมูล: GI ${g.def} รายการ, PK-CR ${p.def} รายการ →</span></a>
+    <a href="#admin"><b>Admin</b><p>รันไฟล์ Excel ใหม่จาก Google Drive ตรวจ Preview แล้ว Approve เป็นข้อมูลปัจจุบัน ต้องใช้รหัส Admin</p><span class="go">เข้าโหมด Admin →</span></a>
+  </nav>`;
+}
+
+
+/* ================= เส้นทางหน้าจอ ================= */
 function route() {
-  const m = location.hash.slice(1).match(/^(gi|pkcr)(?:-(.*))?$/) || [0, 'gi', ''];
-  openMap(DATA.L, '<div class="bar1"><b>Line Defect Map</b><span class="mode" data-t="viewer"></span></div>', m[1], m[2]);
+  const h = location.hash.slice(1), m = h.match(/^(gi|pkcr)(?:-(.*))?$/);
+  admin = false;
+  if (h === 'admin') adminScreen();
+  else if (m) { line = m[1]; openMap(DATA.L, topBar('Viewer'), m[1], m[2]); }
+  else landing();
 }
 document.addEventListener('click', e => {
   const p = e.target.closest('.pic');
@@ -139,7 +160,7 @@ document.addEventListener('keydown', e => {
 });
 $('#dlgX').addEventListener('click', () => $('#dlg').close());
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') $('#dlg').close(); });
-window.addEventListener('hashchange', route);
-fetch('data.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+window.addEventListener('hashchange', () => { if (DATA && !busy) { scrollTo(0, 0); route(); } });
+document.addEventListener('DOMContentLoaded', () => fetch('data.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
   .then(d => { DATA = d; L = d.L; route(); })
-  .catch(() => { $('main').innerHTML = '<div class="msg e" role="alert">โหลดข้อมูลไม่ได้ กรุณาตรวจอินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่ / 无法加载数据，请刷新页面。</div>'; });
+  .catch(() => { $('main').innerHTML = '<div class="msg e" role="alert">โหลดข้อมูลไม่ได้ กรุณาตรวจอินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่ / 无法加载数据，请刷新页面。</div>'; }));
