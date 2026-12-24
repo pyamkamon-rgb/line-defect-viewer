@@ -1,36 +1,47 @@
 /* Line Defect Map: ตัวเชื่อมระหว่างหน้า Admin กับ Google Drive และ GitHub รันในบัญชี Google ของเจ้าของ
-   ใส่ค่า 3 ตัวใน Script Properties (การตั้งค่าโปรเจ็กต์ > พร็อพเพอร์ตี้ของสคริปต์) ห้ามเขียนลงในไฟล์นี้
+   ใส่ค่าใน Script Properties (การตั้งค่าโปรเจ็กต์ > พร็อพเพอร์ตี้ของสคริปต์) ห้ามเขียนลงในไฟล์นี้
      GITHUB_TOKEN    token ของ GitHub เฉพาะ repo นี้ สิทธิ์ Contents: Read and write
-     ADMIN_USER      User ID สำหรับเข้าหน้า Admin
-     ADMIN_PASSWORD  Password สำหรับเข้าหน้า Admin อย่างน้อย 10 ตัว */
+     USER_<User ID>  Password ของ user นั้น อย่างน้อย 10 ตัว หนึ่งบรรทัดต่อหนึ่งคน เช่นชื่อ USER_somchai คือ User ID somchai
+     ADMIN_USER, ADMIN_PASSWORD  user เดิม (ยังใช้ได้) */
 const REPO = 'pyamkamon-rgb/line-defect-viewer', BRANCH = 'main', DATA_FILE = 'data.json';
 const FOLDERS = { staging: '19VyHCU4jM4rVZZcdmKpygH2oFgvWN1bs', gi: '1n7kUTc4pJVqRZWa9Iy7dM4P5ScCF7BBo', pkcr: '127YsegZWEeDGcz7xqaICGUrmzTd9gLW8' };
 
-const ACTIONS = { login: () => true, current: current, list: list, read: read, translate: translate, publish: publish };
+const ACTIONS = { login: q => ({ user: q.user }), current: current, list: list, read: read, translate: translate, publish: publish };
 const prop = k => (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
 /* เปิด Web app URL ในเบราว์เซอร์เพื่อตรวจการตั้งค่า (บอกแค่ว่าใส่แล้วหรือยัง ไม่แสดงค่า) */
 function doGet() {
+  const list = Array.from(users().values()), short = list.filter(p => p.length < MIN_PASSWORD).length;
   const row = k => k + ': ' + (prop(k) ? 'ใส่แล้ว' : 'ยังไม่ได้ใส่');
-  return ContentService.createTextOutput(['Line Defect Map: สคริปต์ทำงานแล้ว', row('GITHUB_TOKEN'), row('ADMIN_USER'), row('ADMIN_PASSWORD')].join('\n'));
+  return ContentService.createTextOutput(['Line Defect Map: สคริปต์ทำงานแล้ว', row('GITHUB_TOKEN'), 'user ที่เข้าหน้า Admin ได้: ' + (list.length - short) + ' คน'].concat(short ? ['Password สั้นกว่า ' + MIN_PASSWORD + ' ตัว (ยังเข้าไม่ได้): ' + short + ' คน'] : []).join('\n'));
 }
 function doPost(e) {
   try {
     const q = JSON.parse(e.postData.contents);
-    checkLogin(q.user, q.password);
+    q.user = checkLogin(q.user, q.password);
     if (!Object.prototype.hasOwnProperty.call(ACTIONS, q.action)) throw fail('bad_request', 'ไม่รู้จักคำสั่ง');
     return reply({ ok: true, result: ACTIONS[q.action](q) });
-  } catch (x) { return reply({ ok: false, code: x.code || 'error', message: String(x.message || x) }); }
+  } catch (x) { return reply({ ok: false, v: 2, code: x.code || 'error', message: String(x.message || x) }); }
 }
-/* ตรวจทุกคำสั่ง ใส่ผิดครบ 10 ครั้งใน 10 นาที: หยุดรับชั่วคราว กันการเดารหัส */
+/* ผู้ใช้ทั้งหมด { User ID: Password } จากพร็อพเพอร์ตี้ USER_<User ID> และ ADMIN_USER / ADMIN_PASSWORD */
+const MIN_PASSWORD = 10;
+function users() {
+  const all = PropertiesService.getScriptProperties().getProperties(), out = new Map();
+  Object.keys(all).forEach(k => { const id = k.trim().slice(5).trim(), p = all[k].trim(); if (/^\s*USER_/.test(k) && id && p) out.set(id, p); });
+  if (prop('ADMIN_USER') && prop('ADMIN_PASSWORD')) out.set(prop('ADMIN_USER'), prop('ADMIN_PASSWORD'));
+  return out;
+}
+/* ตรวจทุกคำสั่งและคืน User ID ใส่ผิดครบ 10 ครั้งใน 10 นาที: หยุดรับ User ID นั้นชั่วคราว กันการเดารหัส */
 function checkLogin(user, password) {
-  const u = prop('ADMIN_USER'), p = prop('ADMIN_PASSWORD');
-  if (!u || !p) throw fail('not_ready', 'ยังไม่ได้ใส่ ADMIN_USER และ ADMIN_PASSWORD ในพร็อพเพอร์ตี้ของสคริปต์');
-  if (p.length < 10) throw fail('not_ready', 'ADMIN_PASSWORD ต้องยาวอย่างน้อย 10 ตัว');
-  const cache = CacheService.getScriptCache(), n = Number(cache.get('bad') || 0);
+  const all = users(), id = String(user);
+  if (!all.size) throw fail('not_ready', 'ยังไม่ได้เพิ่ม user ในพร็อพเพอร์ตี้ของสคริปต์');
+  const cache = CacheService.getScriptCache(), slot = 'bad:' + hash(id), n = Number(cache.get(slot) || 0);
   if (n >= 10) throw fail('locked', 'ใส่รหัสผิดหลายครั้ง');
-  if (hash(String(user)) === hash(u) && hash(String(password)) === hash(p)) return;
-  cache.put('bad', String(n + 1), 600);
-  throw fail('bad_login', 'User ID หรือ Password ไม่ถูกต้อง');
+  if (!all.has(id) || hash(String(password)) !== hash(all.get(id))) {
+    cache.put(slot, String(n + 1), 600);
+    throw fail('bad_login', 'User ID หรือ Password ไม่ถูกต้อง');
+  }
+  if (all.get(id).length < MIN_PASSWORD) throw fail('not_ready', 'Password ของ user นี้ต้องยาวอย่างน้อย ' + MIN_PASSWORD + ' ตัว กรุณาแก้ในพร็อพเพอร์ตี้ของสคริปต์');
+  return id;
 }
 const hash = s => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
 const reply = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
@@ -87,7 +98,7 @@ function publish(q) {
     });
     const who = { name: 'Line Defect Map Admin', email: 'noreply@github.com' };
     const r = JSON.parse(github('put', '/contents/' + DATA_FILE, { branch: BRANCH, sha: q.sha, author: who, committer: who,
-      message: 'Update defect data: ' + moves.map(m => m.title).join(', '), content: Utilities.base64Encode(q.data, Utilities.Charset.UTF_8) }).getContentText());
+      message: 'Update defect data: ' + moves.map(m => m.title).join(', ') + '\n\nApproved by: ' + q.user, content: Utilities.base64Encode(q.data, Utilities.Charset.UTF_8) }).getContentText());
     /* เผยแพร่แล้ว: ถ้าย้ายไฟล์ไม่ได้ให้แจ้งเตือน ไม่ถือว่า Approve ล้มเหลว */
     const notMoved = moves.filter(m => { try { m.file.moveTo(DriveApp.getFolderById(FOLDERS[m.line])); return false; } catch (x) { return true; } }).map(m => m.title);
     return { sha: r.content.sha, notMoved: notMoved };

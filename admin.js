@@ -20,7 +20,7 @@ async function api(action, args = {}, c = conn) {
   // text/plain keeps this a simple request: Apps Script can't answer a CORS preflight.
   try { r = await (await fetch(c.url, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...args, action, user: c.user, password: c.password }) })).json(); }
   catch (e) { throw { code: 'offline' }; }
-  if (!r.ok) throw { code: r.code, message: r.message };
+  if (!r.ok) throw { code: r.code === 'bad_login' && !r.v ? 'bad_login_v1' : r.code, message: r.message };
   return r.result;
 }
 const OLD_SCRIPT = 'สคริปต์ใน Google ยังเป็นโค้ดรุ่นเก่า กรุณาคัดลอกโค้ดใหม่ไปวางทับ บันทึก แล้ว Deploy เป็นเวอร์ชันใหม่ ตามข้อ 2–4 ด้านล่าง';
@@ -28,7 +28,8 @@ const apiError = (e, what) => ({
   offline: `${what}ไม่สำเร็จ: ติดต่อ Apps Script ไม่ได้ กรุณาเปิด URL ของสคริปต์ในแท็บใหม่ ต้องขึ้นว่า "สคริปต์ทำงานแล้ว" ถ้าขึ้นว่าไม่พบฟังก์ชัน doGet แปลว่ายังไม่ได้บันทึกโค้ดหรือยังไม่ได้ Deploy เวอร์ชันใหม่ ถ้าขึ้นหน้าให้ลงชื่อเข้าใช้ แปลว่ายังไม่ได้เลือกผู้มีสิทธิ์เข้าถึงเป็น "ทุกคน"`,
   bad_key: OLD_SCRIPT,
   bad_login: 'User ID หรือ Password ไม่ถูกต้อง',
-  locked: 'ใส่ User ID หรือ Password ผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่',
+  bad_login_v1: 'User ID หรือ Password ไม่ถูกต้อง ถ้าเป็น user ที่เพิ่มใหม่ ให้คัดลอกโค้ดใหม่ไปวางทับ แล้ว Deploy เป็นเวอร์ชันใหม่ก่อน ตามข้อ 2 และ 4 ด้านล่าง',
+  locked: 'User ID นี้ใส่ Password ผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่',
   gone: 'ไฟล์ใน Staging เปลี่ยนไปหลังจากรัน กรุณากด Cancel แล้วรันใหม่',
   conflict: 'มีการอัปเดตข้อมูลจากที่อื่นก่อนหน้านี้ กรุณากด Cancel แล้วรันใหม่'
 })[e && e.code] || `${what}ไม่สำเร็จ: ${esc((e && e.message) || e)}`;
@@ -45,13 +46,13 @@ const loginHtml = () => `<h2>เข้าสู่ระบบ Admin</h2>
     <label>URL ของ Apps Script (ใส่ครั้งเดียวต่อเครื่อง)<input name="url" type="url" required autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(url)}"></label>
     <div class="row"><button class="btn p" id="go">เข้าสู่ระบบ</button><span class="facts" id="busy" role="status"></span></div></form>
   <div id="note"></div>
-  <details><summary>ยังไม่เคยตั้งค่า หรือต้องการเปลี่ยน Password</summary><ol class="steps">
+  <details><summary>ยังไม่เคยตั้งค่า หรือต้องการเพิ่ม user / เปลี่ยน Password</summary><ol class="steps">
     <li>สร้าง <a href="https://github.com/settings/personal-access-tokens/new?name=line-defect-map-admin&description=Line+Defect+Map+Admin&expires_in=366&contents=write" target="_blank" rel="noopener">GitHub token</a> เลือก Only select repositories แล้วเลือก <b>line-defect-viewer</b> เพียงตัวเดียว กด Generate แล้วคัดลอกเก็บไว้ (ถ้ามี token เดิมแล้ว ข้ามได้)</li>
     <li>เปิด <a href="https://script.google.com/home" target="_blank" rel="noopener">Apps Script</a> ด้วยบัญชี Google ที่เป็นเจ้าของโฟลเดอร์ Drive เปิดโปรเจ็กต์เดิมหรือสร้างใหม่ ลบโค้ดเดิมทั้งหมด วางโค้ดนี้ <button class="btn" type="button" id="code">คัดลอกโค้ด</button> แล้วกดบันทึก (Ctrl+S)</li>
-    <li>ไปที่ <b>การตั้งค่าโปรเจ็กต์</b> (รูปเฟือง) › <b>พร็อพเพอร์ตี้ของสคริปต์</b> เพิ่ม 3 รายการ: <b>GITHUB_TOKEN</b> = token จากข้อ 1, <b>ADMIN_USER</b> = User ID ที่ต้องการ, <b>ADMIN_PASSWORD</b> = Password อย่างน้อย 10 ตัว แล้วกดบันทึก เปลี่ยน Password ภายหลังได้ที่นี่ มีผลทันที</li>
+    <li>ไปที่ <b>การตั้งค่าโปรเจ็กต์</b> (รูปเฟือง) › <b>พร็อพเพอร์ตี้ของสคริปต์</b> เพิ่มรายการ แล้วกดบันทึก<br><b>GITHUB_TOKEN</b> = token จากข้อ 1<br><b>USER_</b>ตามด้วย User ID = Password ของคนนั้น อย่างน้อย 10 ตัว หนึ่งรายการต่อหนึ่งคน เช่นชื่อ <b>USER_somchai</b> คือ User ID <b>somchai</b> (ADMIN_USER และ ADMIN_PASSWORD ที่ตั้งไว้เดิมยังใช้ได้)<br>เพิ่ม ลบ หรือเปลี่ยน Password ภายหลังได้ที่นี่ มีผลทันที ไม่ต้อง Deploy ใหม่</li>
     <li>กด <b>ทำให้ใช้งานได้</b> (Deploy) มุมขวาบน<br>ครั้งแรก: <b>การทำให้ใช้งานได้ใหม่</b> › <b>เว็บแอป</b> › ดำเนินการในฐานะ (Execute as) <b>ฉัน</b> › ผู้มีสิทธิ์เข้าถึง (Who has access) <b>ทุกคน</b> แล้วอนุญาตสิทธิ์เมื่อระบบถาม (ถ้าขึ้นว่าแอปยังไม่ผ่านการตรวจสอบ ให้กดขั้นสูง เพราะเป็นสคริปต์ของคุณเอง)<br>เคย Deploy แล้ว: <b>จัดการการทำให้ใช้งานได้</b> › รูปดินสอ › เวอร์ชัน: <b>เวอร์ชันใหม่</b> › ทำให้ใช้งานได้ โดย URL จะเป็นอันเดิม</li>
-    <li>เปิด URL ที่ลงท้ายด้วย /exec ในแท็บใหม่ ต้องขึ้นว่า <b>สคริปต์ทำงานแล้ว</b> และ "ใส่แล้ว" ครบ 3 รายการ จากนั้นนำ URL มาใส่ด้านบน</li></ol></details>`;
-const controlHtml = () => `<div class="row"><button class="btn p" type="button" id="run">รันข้อมูลใหม่</button><button class="btn" type="button" id="prev">Preview</button><button class="btn" type="button" id="out">ออกจากระบบ</button><span class="facts" id="busy" role="status"></span></div>
+    <li>เปิด URL ที่ลงท้ายด้วย /exec ในแท็บใหม่ ต้องขึ้นว่า <b>สคริปต์ทำงานแล้ว</b> GITHUB_TOKEN "ใส่แล้ว" และจำนวน user ถูกต้อง จากนั้นนำ URL มาใส่ด้านบน</li></ol></details>`;
+const controlHtml = () => `<div class="row"><button class="btn p" type="button" id="run">รันข้อมูลใหม่</button><button class="btn" type="button" id="prev">Preview</button><button class="btn" type="button" id="out">ออกจากระบบ (${esc(conn.user)})</button><span class="facts" id="busy" role="status"></span></div>
   <p class="facts">อัปโหลดไฟล์ Excel ลง ${folderLink('staging')} ก่อน แล้วกดรัน ระบบใช้ไฟล์ล่าสุดของแต่ละสาย ด้านล่างคือข้อมูลปัจจุบัน</p>
   <div id="note"></div><div id="result"></div>
   <details><summary>ลิงก์สำหรับส่งให้ผู้ชม</summary><p class="facts"><a href="${esc(viewerUrl())}">${esc(viewerUrl())}</a></p><div class="row"><button class="btn" type="button" id="copy">คัดลอกลิงก์</button></div></details>`;
@@ -87,7 +88,7 @@ function signOut(why) { if (busy) return; try { sessionStorage.removeItem(STORE)
 async function firstLoad() {
   busy = 'กำลังโหลดข้อมูลปัจจุบัน…'; const at = cur && cur.id;
   try { await loadCurrent(); busy = ''; if (location.hash === '#admin') adminScreen(line, at); else route(); }
-  catch (e) { busy = ''; if (location.hash !== '#admin') { route(); return; } note = ['e', apiError(e, 'โหลดข้อมูลปัจจุบัน')]; if (e && ['bad_login', 'bad_request', 'bad_key'].includes(e.code)) signOut(note); else draw(); }
+  catch (e) { busy = ''; if (location.hash !== '#admin') { route(); return; } note = ['e', apiError(e, 'โหลดข้อมูลปัจจุบัน')]; if (e && ['bad_login', 'bad_login_v1', 'bad_request', 'bad_key'].includes(e.code)) signOut(note); else draw(); }
 }
 function draw() {
   if ($('#note')) $('#note').innerHTML = note ? msg(note[0], note[1]) : '';
@@ -171,7 +172,7 @@ async function run() {
       } catch (e) {
         if (g) done[g] = true;
         runMsgs.push(['e', apiError(e, `อ่านไฟล์ ${esc(f.title)} `)]);
-        if (e && ['offline', 'bad_login', 'locked'].includes(e.code)) break;
+        if (e && ['offline', 'bad_login', 'bad_login_v1', 'locked'].includes(e.code)) break;
       }
     }
     if (Object.keys(staged).length) runMsgs.unshift(['ok', `รันข้อมูลใหม่ของ ${Object.keys(staged).map(k => NAME[k]).join(' และ ')} เสร็จแล้ว กด Preview เพื่อตรวจก่อน Approve`]);
