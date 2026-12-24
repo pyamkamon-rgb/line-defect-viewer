@@ -11,14 +11,18 @@ const msg = (k, s) => `<div class="msg ${k}"${k === 'e' ? ' role="alert"' : ''}>
 let staged = {}, runMsgs = [], busy = '', note = null, sha = null; // sha = เวอร์ชันของ data.json ที่หน้านี้ใช้อยู่ (null = ยังไม่ได้เชื่อมต่อ)
 
 /* ---------- การเชื่อมต่อ Apps Script ---------- */
+/* URL ของ Apps Script (ลงท้าย /exec) เป็นสาธารณะได้ เพราะสคริปต์ตรวจ User ID และ Password เอง ถ้าว่าง หน้าเข้าสู่ระบบจะมีช่องให้กรอก */
+const API_URL = '';
 const STORE = 'defmap-admin';
 let url = '', conn = null; // conn = { url, user, password } หลังเข้าสู่ระบบ
 try { url = (JSON.parse(localStorage.getItem(STORE)) || {}).url || ''; conn = JSON.parse(sessionStorage.getItem(STORE)); } catch (e) {}
+const DEVICE = 'defmap-device'; // ใบรับรองเครื่องจากสคริปต์ ใช้แทน Password ไม่ได้
+const device = () => { try { return localStorage.getItem(DEVICE) || ''; } catch (e) { return ''; } };
 const goodUrl = u => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u);
 async function api(action, args = {}, c = conn) {
   let r;
   // text/plain keeps this a simple request: Apps Script can't answer a CORS preflight.
-  try { r = await (await fetch(c.url, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...args, action, user: c.user, password: c.password }) })).json(); }
+  try { r = await (await fetch(API_URL || c.url, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...args, action, user: c.user, password: c.password, device: device() }) })).json(); }
   catch (e) { throw { code: 'offline' }; }
   if (!r.ok) throw { code: r.code === 'bad_login' && !r.v ? 'bad_login_v1' : r.code, message: r.message };
   return r.result;
@@ -43,15 +47,14 @@ const loginHtml = () => `<h2>เข้าสู่ระบบ Admin</h2>
   <form id="conn">
     <label>User ID<input name="user" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
     <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
-    <label>URL ของ Apps Script (ใส่ครั้งเดียวต่อเครื่อง)<input name="url" type="url" required autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(url)}"></label>
-    <div class="row"><button class="btn p" id="go">เข้าสู่ระบบ</button><span class="facts" id="busy" role="status"></span></div></form>
+${API_URL ? '' : `    <label>URL ของ Apps Script (ใส่ครั้งเดียวต่อเครื่อง)<input name="url" type="url" required autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(url)}"></label>\n`}    <div class="row"><button class="btn p" id="go">เข้าสู่ระบบ</button><span class="facts" id="busy" role="status"></span></div></form>
   <div id="note"></div>
   <details><summary>ยังไม่เคยตั้งค่า หรือต้องการเพิ่ม user / เปลี่ยน Password</summary><ol class="steps">
     <li>สร้าง <a href="https://github.com/settings/personal-access-tokens/new?name=line-defect-map-admin&description=Line+Defect+Map+Admin&expires_in=366&contents=write" target="_blank" rel="noopener">GitHub token</a> เลือก Only select repositories แล้วเลือก <b>line-defect-viewer</b> เพียงตัวเดียว กด Generate แล้วคัดลอกเก็บไว้ (ถ้ามี token เดิมแล้ว ข้ามได้)</li>
     <li>เปิด <a href="https://script.google.com/home" target="_blank" rel="noopener">Apps Script</a> ด้วยบัญชี Google ที่เป็นเจ้าของโฟลเดอร์ Drive เปิดโปรเจ็กต์เดิมหรือสร้างใหม่ ลบโค้ดเดิมทั้งหมด วางโค้ดนี้ <button class="btn" type="button" id="code">คัดลอกโค้ด</button> แล้วกดบันทึก (Ctrl+S)</li>
     <li>ไปที่ <b>การตั้งค่าโปรเจ็กต์</b> (รูปเฟือง) › <b>พร็อพเพอร์ตี้ของสคริปต์</b> เพิ่มรายการ แล้วกดบันทึก<br><b>GITHUB_TOKEN</b> = token จากข้อ 1<br><b>USER_</b>ตามด้วย User ID = Password ของคนนั้น อย่างน้อย 10 ตัว หนึ่งรายการต่อหนึ่งคน เช่นชื่อ <b>USER_somchai</b> คือ User ID <b>somchai</b> (ADMIN_USER และ ADMIN_PASSWORD ที่ตั้งไว้เดิมยังใช้ได้)<br>เพิ่ม ลบ หรือเปลี่ยน Password ภายหลังได้ที่นี่ มีผลทันที ไม่ต้อง Deploy ใหม่</li>
     <li>กด <b>ทำให้ใช้งานได้</b> (Deploy) มุมขวาบน<br>ครั้งแรก: <b>การทำให้ใช้งานได้ใหม่</b> › <b>เว็บแอป</b> › ดำเนินการในฐานะ (Execute as) <b>ฉัน</b> › ผู้มีสิทธิ์เข้าถึง (Who has access) <b>ทุกคน</b> แล้วอนุญาตสิทธิ์เมื่อระบบถาม (ถ้าขึ้นว่าแอปยังไม่ผ่านการตรวจสอบ ให้กดขั้นสูง เพราะเป็นสคริปต์ของคุณเอง)<br>เคย Deploy แล้ว: <b>จัดการการทำให้ใช้งานได้</b> › รูปดินสอ › เวอร์ชัน: <b>เวอร์ชันใหม่</b> › ทำให้ใช้งานได้ โดย URL จะเป็นอันเดิม</li>
-    <li>เปิด URL ที่ลงท้ายด้วย /exec ในแท็บใหม่ ต้องขึ้นว่า <b>สคริปต์ทำงานแล้ว</b> GITHUB_TOKEN "ใส่แล้ว" และจำนวน user ถูกต้อง จากนั้นนำ URL มาใส่ด้านบน</li></ol></details>`;
+    <li>เปิด URL ที่ลงท้ายด้วย /exec ในแท็บใหม่ ต้องขึ้นว่า <b>สคริปต์ทำงานแล้ว</b> และ <b>ตั้งค่าครบแล้ว</b>${API_URL ? '' : ' จากนั้นนำ URL มาใส่ด้านบน'}</li></ol></details>`;
 const controlHtml = () => `<div class="row"><button class="btn p" type="button" id="run">รันข้อมูลใหม่</button><button class="btn" type="button" id="prev">Preview</button><button class="btn" type="button" id="out">ออกจากระบบ (${esc(conn.user)})</button><span class="facts" id="busy" role="status"></span></div>
   <p class="facts">อัปโหลดไฟล์ Excel ลง ${folderLink('staging')} ก่อน แล้วกดรัน ระบบใช้ไฟล์ล่าสุดของแต่ละสาย ด้านล่างคือข้อมูลปัจจุบัน</p>
   <div id="note"></div><div id="result"></div>
@@ -73,13 +76,13 @@ function adminScreen(k, id) {
 }
 async function login(e) {
   e.preventDefault(); if (busy) return;
-  const f = new FormData(e.target), c = { url: f.get('url').trim(), user: f.get('user').trim(), password: f.get('password').trim() };
+  const f = new FormData(e.target), c = { url: API_URL || f.get('url').trim(), user: f.get('user').trim(), password: f.get('password').trim() };
   if (!goodUrl(c.url)) { note = ['e', 'URL ต้องขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้ายด้วย /exec']; draw(); return; }
   busy = 'กำลังเข้าสู่ระบบ…'; note = null; draw();
   try {
-    await api('login', {}, c); // a script without a password check doesn't know this command, so it is refused
+    const who = await api('login', {}, c); // a script without a password check doesn't know this command, so it is refused
     await Promise.all([loadCurrent(c), api('list', {}, c)]); conn = c; url = c.url;
-    try { localStorage.setItem(STORE, JSON.stringify({ url })); sessionStorage.setItem(STORE, JSON.stringify(c)); } catch (x) {}
+    try { if (who.device) localStorage.setItem(DEVICE, who.device); localStorage.setItem(STORE, JSON.stringify({ url })); sessionStorage.setItem(STORE, JSON.stringify(c)); } catch (x) {}
     note = ['ok', 'เข้าสู่ระบบแล้ว พร้อมรันข้อมูลใหม่']; busy = ''; if (location.hash === '#admin') adminScreen(); else route();
   } catch (x) { busy = ''; note = ['e', x && x.code === 'bad_request' ? OLD_SCRIPT : apiError(x, 'เข้าสู่ระบบ')]; draw(); }
 }

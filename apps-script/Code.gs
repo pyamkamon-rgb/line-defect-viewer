@@ -6,21 +6,21 @@
 const REPO = 'pyamkamon-rgb/line-defect-viewer', BRANCH = 'main', DATA_FILE = 'data.json';
 const FOLDERS = { staging: '19VyHCU4jM4rVZZcdmKpygH2oFgvWN1bs', gi: '1n7kUTc4pJVqRZWa9Iy7dM4P5ScCF7BBo', pkcr: '127YsegZWEeDGcz7xqaICGUrmzTd9gLW8' };
 
-const ACTIONS = { login: q => ({ user: q.user }), current: current, list: list, read: read, translate: translate, publish: publish };
+const ACTIONS = { login: q => ({ user: q.user, device: newDevice(q.user) }), current: current, list: list, read: read, translate: translate, publish: publish };
 const prop = k => (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
-/* เปิด Web app URL ในเบราว์เซอร์เพื่อตรวจการตั้งค่า (บอกแค่ว่าใส่แล้วหรือยัง ไม่แสดงค่า) */
+/* เปิด Web app URL ในเบราว์เซอร์เพื่อตรวจการตั้งค่า URL เป็นสาธารณะ จึงบอกแค่ว่าครบหรือไม่ */
+const VERSION = 3;
 function doGet() {
-  const list = Array.from(users().values()), short = list.filter(p => p.length < MIN_PASSWORD).length;
-  const row = k => k + ': ' + (prop(k) ? 'ใส่แล้ว' : 'ยังไม่ได้ใส่');
-  return ContentService.createTextOutput(['Line Defect Map: สคริปต์ทำงานแล้ว', row('GITHUB_TOKEN'), 'user ที่เข้าหน้า Admin ได้: ' + (list.length - short) + ' คน'].concat(short ? ['Password สั้นกว่า ' + MIN_PASSWORD + ' ตัว (ยังเข้าไม่ได้): ' + short + ' คน'] : []).join('\n'));
+  const ok = prop('GITHUB_TOKEN') && Array.from(users().values()).some(p => p.length >= MIN_PASSWORD);
+  return ContentService.createTextOutput('Line Defect Map: สคริปต์ทำงานแล้ว (รุ่น ' + VERSION + ')\n' + (ok ? 'ตั้งค่าครบแล้ว' : 'ยังตั้งค่าไม่ครบ: ต้องมี GITHUB_TOKEN และ user อย่างน้อย 1 คนที่ Password ยาว ' + MIN_PASSWORD + ' ตัวขึ้นไป'));
 }
 function doPost(e) {
   try {
     const q = JSON.parse(e.postData.contents);
-    q.user = checkLogin(q.user, q.password);
+    q.user = checkLogin(q.user, q.password, q.device);
     if (!Object.prototype.hasOwnProperty.call(ACTIONS, q.action)) throw fail('bad_request', 'ไม่รู้จักคำสั่ง');
     return reply({ ok: true, result: ACTIONS[q.action](q) });
-  } catch (x) { return reply({ ok: false, v: 2, code: x.code || 'error', message: String(x.message || x) }); }
+  } catch (x) { return reply({ ok: false, v: VERSION, code: x.code || 'error', message: String(x.message || x) }); }
 }
 /* ผู้ใช้ทั้งหมด { User ID: Password } จากพร็อพเพอร์ตี้ USER_<User ID> และ ADMIN_USER / ADMIN_PASSWORD */
 const MIN_PASSWORD = 10;
@@ -30,11 +30,20 @@ function users() {
   if (prop('ADMIN_USER') && prop('ADMIN_PASSWORD')) out.set(prop('ADMIN_USER'), prop('ADMIN_PASSWORD'));
   return out;
 }
+/* เครื่องที่เคยเข้าสู่ระบบสำเร็จได้ใบรับรองของตัวเอง คนอื่นที่เดารหัสผิดซ้ำ ๆ จึงล็อก user ออกจากเครื่องนั้นไม่ได้
+   ใบรับรองใช้แทน Password ไม่ได้ */
+function sign(nonce, id) {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('DEVICE_SECRET')) props.setProperty('DEVICE_SECRET', Utilities.getUuid() + Utilities.getUuid());
+  return Utilities.base64Encode(Utilities.computeHmacSha256Signature(nonce + '|' + id, props.getProperty('DEVICE_SECRET'), Utilities.Charset.UTF_8));
+}
+function newDevice(id) { const nonce = Utilities.getUuid(); return nonce + '.' + sign(nonce, id); }
+function knownDevice(device, id) { const m = /^([\w-]{36})\.(.+)$/.exec(String(device)); return m && hash(m[2]) === hash(sign(m[1], id)) ? m[1] : ''; }
 /* ตรวจทุกคำสั่งและคืน User ID ใส่ผิดครบ 10 ครั้งใน 10 นาที: หยุดรับ User ID นั้นชั่วคราว กันการเดารหัส */
-function checkLogin(user, password) {
+function checkLogin(user, password, device) {
   const all = users(), id = String(user);
   if (!all.size) throw fail('not_ready', 'ยังไม่ได้เพิ่ม user ในพร็อพเพอร์ตี้ของสคริปต์');
-  const cache = CacheService.getScriptCache(), slot = 'bad:' + hash(id), n = Number(cache.get(slot) || 0);
+  const cache = CacheService.getScriptCache(), slot = 'bad:' + hash(id) + knownDevice(device, id), n = Number(cache.get(slot) || 0);
   if (n >= 10) throw fail('locked', 'ใส่รหัสผิดหลายครั้ง');
   if (!all.has(id) || hash(String(password)) !== hash(all.get(id))) {
     cache.put(slot, String(n + 1), 600);
