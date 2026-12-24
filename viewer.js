@@ -133,7 +133,7 @@ function landing() {
   <div class="dwrap"><img src="${DATA.img[L.gi.img]}" alt="${esc(L.gi.alt)}"></div>
   <nav class="pick" aria-label="เลือกโหมด">
     <a class="v" href="#gi"><b>Viewer</b><p>ดู Defect สาเหตุ และมาตรการแก้ไขของแต่ละ Section ดูได้อย่างเดียว แก้ไขไม่ได้</p><span class="go">เข้าดูข้อมูล: GI ${g.def} รายการ, PK-CR ${p.def} รายการ →</span></a>
-    <a href="#admin"><b>Admin</b><p>รันไฟล์ Excel ใหม่จาก Google Drive ตรวจ Preview แล้ว Approve เป็นข้อมูลปัจจุบัน</p><span class="go">เข้าโหมด Admin →</span></a>
+    <a href="#admin"><b>Admin</b><p>รันไฟล์ Excel ใหม่จาก Google Drive ตรวจ Preview แล้ว Approve เป็นข้อมูลปัจจุบัน ต้องเข้าสู่ระบบก่อน</p><span class="go">เข้าโหมด Admin →</span></a>
   </nav>`;
 }
 

@@ -1,6 +1,6 @@
 /* Line Defect Map: หน้า Admin (หน้าเดียวกับ Viewer + แถบสั่งงาน)
-   ทุกคำสั่งไปที่ Apps Script ของเจ้าของ (apps-script/Code.gs) ยังไม่มีการใส่รหัส ใครมี URL ของสคริปต์ก็สั่งงานได้
-   URL จึงกรอกในแต่ละเครื่องและเก็บในเบราว์เซอร์เท่านั้น ห้ามเขียนลงในไฟล์นี้หรือใน repo */
+   ทุกคำสั่งไปที่ Apps Script ของเจ้าของ (apps-script/Code.gs) ซึ่งตรวจ User ID และ Password เองทุกคำสั่ง
+   ในไฟล์นี้และใน repo ไม่มีรหัสใด ๆ เบราว์เซอร์จำ URL ไว้ในเครื่อง และจำการเข้าสู่ระบบจนกว่าจะปิดแท็บ */
 const DRIVE = { staging: '19VyHCU4jM4rVZZcdmKpygH2oFgvWN1bs', gi: '1n7kUTc4pJVqRZWa9Iy7dM4P5ScCF7BBo', pkcr: '127YsegZWEeDGcz7xqaICGUrmzTd9gLW8' };
 const FOLDER = { staging: 'AMC/Defect_GI/Staging', gi: 'AMC/Defect_GI/GI', pkcr: 'AMC/Defect_GI/PK-CR' };
 const NAME = { gi: 'GI Line', pkcr: 'PK-CR Line' };
@@ -12,20 +12,23 @@ let staged = {}, runMsgs = [], busy = '', note = null, sha = null; // sha = เ�
 
 /* ---------- การเชื่อมต่อ Apps Script ---------- */
 const STORE = 'defmap-admin';
-let unlinked = false, conn = null; try { conn = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
+let url = '', conn = null; // conn = { url, user, password } หลังเข้าสู่ระบบ
+try { url = (JSON.parse(localStorage.getItem(STORE)) || {}).url || ''; conn = JSON.parse(sessionStorage.getItem(STORE)); } catch (e) {}
 const goodUrl = u => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u);
 async function api(action, args = {}, c = conn) {
   let r;
   // text/plain keeps this a simple request: Apps Script can't answer a CORS preflight.
-  try { r = await (await fetch(c.url, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...args, action }) })).json(); }
+  try { r = await (await fetch(c.url, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...args, action, user: c.user, password: c.password }) })).json(); }
   catch (e) { throw { code: 'offline' }; }
   if (!r.ok) throw { code: r.code, message: r.message };
   return r.result;
 }
-const OLD_SCRIPT = 'สคริปต์ใน Google เป็นรุ่นเก่าที่ต้องใส่รหัส กรุณาวางโค้ดใหม่ แล้วกด Deploy › Manage deployments › Edit › New version';
+const OLD_SCRIPT = 'สคริปต์ใน Google ยังเป็นโค้ดรุ่นเก่า กรุณาคัดลอกโค้ดใหม่ไปวางทับ บันทึก แล้ว Deploy เป็นเวอร์ชันใหม่ ตามข้อ 2–4 ด้านล่าง';
 const apiError = (e, what) => ({
-  offline: `${what}ไม่สำเร็จ: ติดต่อ Apps Script ไม่ได้ กรุณาตรวจอินเทอร์เน็ต และตรวจว่า Deploy แบบ Who has access: Anyone แล้ว`,
-  bad_key: OLD_SCRIPT, not_ready: OLD_SCRIPT, locked: OLD_SCRIPT,
+  offline: `${what}ไม่สำเร็จ: ติดต่อ Apps Script ไม่ได้ กรุณาเปิด URL ของสคริปต์ในแท็บใหม่ ต้องขึ้นว่า "สคริปต์ทำงานแล้ว" ถ้าขึ้นว่าไม่พบฟังก์ชัน doGet แปลว่ายังไม่ได้บันทึกโค้ดหรือยังไม่ได้ Deploy เวอร์ชันใหม่ ถ้าขึ้นหน้าให้ลงชื่อเข้าใช้ แปลว่ายังไม่ได้เลือกผู้มีสิทธิ์เข้าถึงเป็น "ทุกคน"`,
+  bad_key: OLD_SCRIPT,
+  bad_login: 'User ID หรือ Password ไม่ถูกต้อง',
+  locked: 'ใส่ User ID หรือ Password ผิดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่',
   gone: 'ไฟล์ใน Staging เปลี่ยนไปหลังจากรัน กรุณากด Cancel แล้วรันใหม่',
   conflict: 'มีการอัปเดตข้อมูลจากที่อื่นก่อนหน้านี้ กรุณากด Cancel แล้วรันใหม่'
 })[e && e.code] || `${what}ไม่สำเร็จ: ${esc((e && e.message) || e)}`;
@@ -35,47 +38,56 @@ async function loadCurrent(c) {
 }
 
 /* ---------- หน้าจอ ---------- */
-const connectHtml = () => `<h2>เชื่อมต่อ Admin</h2>
-  <p class="facts">ใส่ครั้งเดียวต่อเครื่อง ใครมี URL นี้ก็สั่งรันและ Approve ได้ จึงอย่าส่งต่อให้คนอื่น</p>
-  <form id="conn"><label>URL ของ Apps Script<input name="url" type="url" required autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc((conn && conn.url) || '')}"></label>
-    <div class="row"><button class="btn p" id="go">เชื่อมต่อ</button><span class="facts" id="busy" role="status"></span></div></form>
+const loginHtml = () => `<h2>เข้าสู่ระบบ Admin</h2>
+  <form id="conn">
+    <label>User ID<input name="user" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+    <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+    <label>URL ของ Apps Script (ใส่ครั้งเดียวต่อเครื่อง)<input name="url" type="url" required autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(url)}"></label>
+    <div class="row"><button class="btn p" id="go">เข้าสู่ระบบ</button><span class="facts" id="busy" role="status"></span></div></form>
   <div id="note"></div>
-  <details><summary>ยังไม่เคยตั้งค่า</summary><ol class="steps">
-    <li>สร้าง <a href="https://github.com/settings/personal-access-tokens/new?name=line-defect-map-admin&description=Line+Defect+Map+Admin&expires_in=366&contents=write" target="_blank" rel="noopener">GitHub token</a> เลือก Only select repositories แล้วเลือก <b>line-defect-viewer</b> เพียงตัวเดียว กด Generate แล้วคัดลอกเก็บไว้</li>
-    <li>เปิด <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Apps Script โปรเจกต์ใหม่</a> ด้วยบัญชี Google ที่เป็นเจ้าของโฟลเดอร์ Drive ลบโค้ดเดิม แล้ววางโค้ดนี้ <button class="btn" type="button" id="code">คัดลอกโค้ด</button> แล้วกดบันทึก จากนั้นไปที่ Project Settings › Script Properties เพิ่ม Property ชื่อ <b>GITHUB_TOKEN</b> แล้ววาง token เป็นค่า</li>
-    <li>กด Deploy › New deployment › Web app เลือก Execute as: <b>Me</b> และ Who has access: <b>Anyone</b> อนุญาตสิทธิ์เมื่อระบบถาม (ถ้าขึ้นว่าแอปยังไม่ผ่านการตรวจสอบ ให้กด Advanced เพราะเป็นสคริปต์ของคุณเอง) แล้วคัดลอก Web app URL มาใส่ด้านบน</li></ol></details>`;
-const controlHtml = () => `<div class="row"><button class="btn p" type="button" id="run">รันข้อมูลใหม่</button><button class="btn" type="button" id="prev">Preview</button><span class="facts" id="busy" role="status"></span></div>
+  <details><summary>ยังไม่เคยตั้งค่า หรือต้องการเปลี่ยน Password</summary><ol class="steps">
+    <li>สร้าง <a href="https://github.com/settings/personal-access-tokens/new?name=line-defect-map-admin&description=Line+Defect+Map+Admin&expires_in=366&contents=write" target="_blank" rel="noopener">GitHub token</a> เลือก Only select repositories แล้วเลือก <b>line-defect-viewer</b> เพียงตัวเดียว กด Generate แล้วคัดลอกเก็บไว้ (ถ้ามี token เดิมแล้ว ข้ามได้)</li>
+    <li>เปิด <a href="https://script.google.com/home" target="_blank" rel="noopener">Apps Script</a> ด้วยบัญชี Google ที่เป็นเจ้าของโฟลเดอร์ Drive เปิดโปรเจ็กต์เดิมหรือสร้างใหม่ ลบโค้ดเดิมทั้งหมด วางโค้ดนี้ <button class="btn" type="button" id="code">คัดลอกโค้ด</button> แล้วกดบันทึก (Ctrl+S)</li>
+    <li>ไปที่ <b>การตั้งค่าโปรเจ็กต์</b> (รูปเฟือง) › <b>พร็อพเพอร์ตี้ของสคริปต์</b> เพิ่ม 3 รายการ: <b>GITHUB_TOKEN</b> = token จากข้อ 1, <b>ADMIN_USER</b> = User ID ที่ต้องการ, <b>ADMIN_PASSWORD</b> = Password อย่างน้อย 10 ตัว แล้วกดบันทึก เปลี่ยน Password ภายหลังได้ที่นี่ มีผลทันที</li>
+    <li>กด <b>ทำให้ใช้งานได้</b> (Deploy) มุมขวาบน<br>ครั้งแรก: <b>การทำให้ใช้งานได้ใหม่</b> › <b>เว็บแอป</b> › ดำเนินการในฐานะ (Execute as) <b>ฉัน</b> › ผู้มีสิทธิ์เข้าถึง (Who has access) <b>ทุกคน</b> แล้วอนุญาตสิทธิ์เมื่อระบบถาม (ถ้าขึ้นว่าแอปยังไม่ผ่านการตรวจสอบ ให้กดขั้นสูง เพราะเป็นสคริปต์ของคุณเอง)<br>เคย Deploy แล้ว: <b>จัดการการทำให้ใช้งานได้</b> › รูปดินสอ › เวอร์ชัน: <b>เวอร์ชันใหม่</b> › ทำให้ใช้งานได้ โดย URL จะเป็นอันเดิม</li>
+    <li>เปิด URL ที่ลงท้ายด้วย /exec ในแท็บใหม่ ต้องขึ้นว่า <b>สคริปต์ทำงานแล้ว</b> และ "ใส่แล้ว" ครบ 3 รายการ จากนั้นนำ URL มาใส่ด้านบน</li></ol></details>`;
+const controlHtml = () => `<div class="row"><button class="btn p" type="button" id="run">รันข้อมูลใหม่</button><button class="btn" type="button" id="prev">Preview</button><button class="btn" type="button" id="out">ออกจากระบบ</button><span class="facts" id="busy" role="status"></span></div>
   <p class="facts">อัปโหลดไฟล์ Excel ลง ${folderLink('staging')} ก่อน แล้วกดรัน ระบบใช้ไฟล์ล่าสุดของแต่ละสาย ด้านล่างคือข้อมูลปัจจุบัน</p>
   <div id="note"></div><div id="result"></div>
-  <details><summary>ลิงก์สำหรับส่งให้ผู้ชม และการเชื่อมต่อ</summary><p class="facts"><a href="${esc(viewerUrl())}">${esc(viewerUrl())}</a></p><div class="row"><button class="btn" type="button" id="copy">คัดลอกลิงก์</button><button class="btn" type="button" id="out">เปลี่ยน URL</button></div></details>`;
+  <details><summary>ลิงก์สำหรับส่งให้ผู้ชม</summary><p class="facts"><a href="${esc(viewerUrl())}">${esc(viewerUrl())}</a></p><div class="row"><button class="btn" type="button" id="copy">คัดลอกลิงก์</button></div></details>`;
 async function copyText(btn, get) { try { await navigator.clipboard.writeText(await get()); btn.textContent = 'คัดลอกแล้ว'; } catch (e) { btn.textContent = 'คัดลอกไม่ได้'; } }
 function adminScreen(k, id) {
-  admin = true; const saved = conn && goodUrl(conn.url || '') && !unlinked;
-  openMap(DATA.L, topBar('Admin') + `<section class="box ctl">${saved ? controlHtml() : connectHtml()}</section>`, k || line, id);
-  if (saved) {
-    $('#copy').addEventListener('click', e => copyText(e.target, viewerUrl)); $('#out').addEventListener('click', signOut);
+  admin = true;
+  if (!conn) {
+    $('main').className = ''; $('main').innerHTML = topBar('Admin') + `<section class="box ctl">${loginHtml()}</section>`;
+    $('#conn').addEventListener('submit', login);
+    $('#code').addEventListener('click', e => copyText(e.target, async () => { const r = await fetch('apps-script/Code.gs', { cache: 'no-cache' }); if (!r.ok) throw r.status; return r.text(); }));
+  } else {
+    openMap(DATA.L, topBar('Admin') + `<section class="box ctl">${controlHtml()}</section>`, k || line, id);
+    $('#copy').addEventListener('click', e => copyText(e.target, viewerUrl)); $('#out').addEventListener('click', () => signOut(['ok', 'ออกจากระบบแล้ว']));
     $('#run').addEventListener('click', run); $('#prev').addEventListener('click', preview);
     if (!sha && !busy) firstLoad();
-  } else {
-    $('#conn').addEventListener('submit', connect);
-    $('#code').addEventListener('click', e => copyText(e.target, async () => { const r = await fetch('apps-script/Code.gs', { cache: 'no-cache' }); if (!r.ok) throw r.status; return r.text(); }));
   }
   draw(); scrollTo(0, 0);
 }
-async function connect(e) {
+async function login(e) {
   e.preventDefault(); if (busy) return;
-  const f = new FormData(e.target), c = { url: f.get('url').trim() };
+  const f = new FormData(e.target), c = { url: f.get('url').trim(), user: f.get('user').trim(), password: f.get('password').trim() };
   if (!goodUrl(c.url)) { note = ['e', 'URL ต้องขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้ายด้วย /exec']; draw(); return; }
-  busy = 'กำลังเชื่อมต่อ…'; note = null; draw();
-  try { await Promise.all([loadCurrent(c), api('list', {}, c)]); conn = c; unlinked = false; try { localStorage.setItem(STORE, JSON.stringify(c)); } catch (x) {} note = ['ok', 'เชื่อมต่อแล้ว พร้อมรันข้อมูลใหม่']; busy = ''; if (location.hash === '#admin') adminScreen(); else route(); }
-  catch (x) { busy = ''; note = ['e', apiError(x, 'เชื่อมต่อ')]; draw(); }
+  busy = 'กำลังเข้าสู่ระบบ…'; note = null; draw();
+  try {
+    await api('login', {}, c); // a script without a password check doesn't know this command, so it is refused
+    await Promise.all([loadCurrent(c), api('list', {}, c)]); conn = c; url = c.url;
+    try { localStorage.setItem(STORE, JSON.stringify({ url })); sessionStorage.setItem(STORE, JSON.stringify(c)); } catch (x) {}
+    note = ['ok', 'เข้าสู่ระบบแล้ว พร้อมรันข้อมูลใหม่']; busy = ''; if (location.hash === '#admin') adminScreen(); else route();
+  } catch (x) { busy = ''; note = ['e', x && x.code === 'bad_request' ? OLD_SCRIPT : apiError(x, 'เข้าสู่ระบบ')]; draw(); }
 }
-function signOut() { if (busy) return; try { localStorage.removeItem(STORE); } catch (e) {} unlinked = true; sha = null; staged = {}; runMsgs = []; note = ['ok', 'ยกเลิกการเชื่อมต่อแล้ว ใส่ URL ใหม่ได้เลย']; adminScreen(); }
+function signOut(why) { if (busy) return; try { sessionStorage.removeItem(STORE); } catch (e) {} conn = null; sha = null; staged = {}; runMsgs = []; note = why; adminScreen(); }
 /* เปิดหน้า Admin ครั้งแรก: ใช้ข้อมูลจาก GitHub โดยตรง เพราะเว็บอาจช้ากว่า 1-2 นาทีหลัง Approve */
 async function firstLoad() {
   busy = 'กำลังโหลดข้อมูลปัจจุบัน…'; const at = cur && cur.id;
   try { await loadCurrent(); busy = ''; if (location.hash === '#admin') adminScreen(line, at); else route(); }
-  catch (e) { busy = ''; if (location.hash !== '#admin') { route(); return; } note = ['e', apiError(e, 'โหลดข้อมูลปัจจุบัน')]; draw(); }
+  catch (e) { busy = ''; if (location.hash !== '#admin') { route(); return; } note = ['e', apiError(e, 'โหลดข้อมูลปัจจุบัน')]; if (e && ['bad_login', 'bad_request', 'bad_key'].includes(e.code)) signOut(note); else draw(); }
 }
 function draw() {
   if ($('#note')) $('#note').innerHTML = note ? msg(note[0], note[1]) : '';
@@ -159,7 +171,7 @@ async function run() {
       } catch (e) {
         if (g) done[g] = true;
         runMsgs.push(['e', apiError(e, `อ่านไฟล์ ${esc(f.title)} `)]);
-        if (e && ['offline', 'bad_key'].includes(e.code)) break;
+        if (e && ['offline', 'bad_login', 'locked'].includes(e.code)) break;
       }
     }
     if (Object.keys(staged).length) runMsgs.unshift(['ok', `รันข้อมูลใหม่ของ ${Object.keys(staged).map(k => NAME[k]).join(' และ ')} เสร็จแล้ว กด Preview เพื่อตรวจก่อน Approve`]);

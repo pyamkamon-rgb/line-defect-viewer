@@ -1,26 +1,46 @@
 /* Line Defect Map: ตัวเชื่อมระหว่างหน้า Admin กับ Google Drive และ GitHub รันในบัญชี Google ของเจ้าของ
-   ใส่ GitHub token ใน Script Properties ชื่อ GITHUB_TOKEN ห้ามเขียนลงในไฟล์นี้
-   ยังไม่มีการใส่รหัส: ใครมี Web app URL ของสคริปต์นี้ก็สั่งรันและ Approve ได้ ห้ามเผยแพร่ URL */
+   ใส่ค่า 3 ตัวใน Script Properties (การตั้งค่าโปรเจ็กต์ > พร็อพเพอร์ตี้ของสคริปต์) ห้ามเขียนลงในไฟล์นี้
+     GITHUB_TOKEN    token ของ GitHub เฉพาะ repo นี้ สิทธิ์ Contents: Read and write
+     ADMIN_USER      User ID สำหรับเข้าหน้า Admin
+     ADMIN_PASSWORD  Password สำหรับเข้าหน้า Admin อย่างน้อย 10 ตัว */
 const REPO = 'pyamkamon-rgb/line-defect-viewer', BRANCH = 'main', DATA_FILE = 'data.json';
 const FOLDERS = { staging: '19VyHCU4jM4rVZZcdmKpygH2oFgvWN1bs', gi: '1n7kUTc4pJVqRZWa9Iy7dM4P5ScCF7BBo', pkcr: '127YsegZWEeDGcz7xqaICGUrmzTd9gLW8' };
 
-const ACTIONS = { current: current, list: list, read: read, translate: translate, publish: publish };
-function doGet() { return reply({ ok: true, app: 'line-defect-map' }); }
+const ACTIONS = { login: () => true, current: current, list: list, read: read, translate: translate, publish: publish };
+const prop = k => (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
+/* เปิด Web app URL ในเบราว์เซอร์เพื่อตรวจการตั้งค่า (บอกแค่ว่าใส่แล้วหรือยัง ไม่แสดงค่า) */
+function doGet() {
+  const row = k => k + ': ' + (prop(k) ? 'ใส่แล้ว' : 'ยังไม่ได้ใส่');
+  return ContentService.createTextOutput(['Line Defect Map: สคริปต์ทำงานแล้ว', row('GITHUB_TOKEN'), row('ADMIN_USER'), row('ADMIN_PASSWORD')].join('\n'));
+}
 function doPost(e) {
   try {
     const q = JSON.parse(e.postData.contents);
+    checkLogin(q.user, q.password);
     if (!Object.prototype.hasOwnProperty.call(ACTIONS, q.action)) throw fail('bad_request', 'ไม่รู้จักคำสั่ง');
     return reply({ ok: true, result: ACTIONS[q.action](q) });
   } catch (x) { return reply({ ok: false, code: x.code || 'error', message: String(x.message || x) }); }
 }
+/* ตรวจทุกคำสั่ง ใส่ผิดครบ 10 ครั้งใน 10 นาที: หยุดรับชั่วคราว กันการเดารหัส */
+function checkLogin(user, password) {
+  const u = prop('ADMIN_USER'), p = prop('ADMIN_PASSWORD');
+  if (!u || !p) throw fail('not_ready', 'ยังไม่ได้ใส่ ADMIN_USER และ ADMIN_PASSWORD ในพร็อพเพอร์ตี้ของสคริปต์');
+  if (p.length < 10) throw fail('not_ready', 'ADMIN_PASSWORD ต้องยาวอย่างน้อย 10 ตัว');
+  const cache = CacheService.getScriptCache(), n = Number(cache.get('bad') || 0);
+  if (n >= 10) throw fail('locked', 'ใส่รหัสผิดหลายครั้ง');
+  if (hash(String(user)) === hash(u) && hash(String(password)) === hash(p)) return;
+  cache.put('bad', String(n + 1), 600);
+  throw fail('bad_login', 'User ID หรือ Password ไม่ถูกต้อง');
+}
+const hash = s => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
 const reply = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 function fail(code, message) { const e = new Error(message); e.code = code; return e; }
 
 /* ---------- GitHub ---------- */
 function github(method, path, body, accept) {
-  const token = PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN');
+  const token = prop('GITHUB_TOKEN');
   if (!token) throw fail('github', 'ยังไม่ได้ใส่ GITHUB_TOKEN ใน Script Properties');
-  const opt = { method: method, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + token.trim(), Accept: accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } };
+  const opt = { method: method, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + token, Accept: accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } };
   if (body) { opt.contentType = 'application/json'; opt.payload = JSON.stringify(body); }
   const r = UrlFetchApp.fetch('https://api.github.com/repos/' + REPO + path, opt), c = r.getResponseCode();
   if (c === 409) throw fail('conflict', 'ข้อมูลบน GitHub เปลี่ยนไปก่อนหน้านี้');
