@@ -12,7 +12,7 @@ let staged = {}, runMsgs = [], busy = '', note = null, sha = null; // sha = เ�
 
 /* ---------- การเชื่อมต่อ Apps Script ---------- */
 /* URL ของ Apps Script (ลงท้าย /exec) เป็นสาธารณะได้ เพราะสคริปต์ตรวจ User ID และ Password เอง ถ้าว่าง หน้าเข้าสู่ระบบจะมีช่องให้กรอก */
-const API_URL = '';
+const API_URL = 'https://script.google.com/macros/s/AKfycbxlFXhLWyCfqWJCumnY0SUhgpmvF7EJ5r4tbU20LYeUXAV0qhvqff0H8l_W54-TX5Xs/exec';
 const STORE = 'defmap-admin';
 let url = '', conn = null; // conn = { url, user, password } หลังเข้าสู่ระบบ
 try { url = (JSON.parse(localStorage.getItem(STORE)) || {}).url || ''; conn = JSON.parse(sessionStorage.getItem(STORE)); } catch (e) {}
